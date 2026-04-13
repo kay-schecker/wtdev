@@ -18,7 +18,7 @@ export function urlsCommand(): void {
 				.replace(/_PORT$/, "")
 				.toLowerCase()
 				.replace(/_/g, "-");
-			apps.push(`${name}.localhost:${gatewayPort}`);
+			apps.push(`http://${name}.localhost:${gatewayPort}`);
 		}
 	}
 	console.log(apps.join("  "));
