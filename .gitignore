@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.wtdev/
+*.tgz
+.DS_Store
