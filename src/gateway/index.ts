@@ -32,9 +32,15 @@ export async function startGateway(
 	const gatewayPort = options.port
 		?? (configPort ? await getPortFn({ port: configPort }) : await getPortFn());
 
+	// Track our own writes so the watcher can ignore them
+	let selfWriting = false;
+
 	// Persist port only on first start (no port configured yet)
 	if (!config.gateway.port) {
+		selfWriting = true;
 		persistGatewayPort(projectRoot, gatewayPort);
+		// Reset after a delay so the watcher's debounce window passes
+		setTimeout(() => { selfWriting = false; }, 1000);
 	}
 
 	// Mutable state — updated on reload
@@ -117,6 +123,8 @@ export async function startGateway(
 
 		for (const filePath of filesToWatch) {
 			const watcher = watch(filePath, () => {
+				// Ignore our own writes (e.g. persisting the port)
+				if (selfWriting) return;
 				// Debounce — editors often fire multiple events
 				if (debounceTimer) clearTimeout(debounceTimer);
 				debounceTimer = setTimeout(async () => {
