@@ -32,8 +32,8 @@ export async function startGateway(
 	const gatewayPort = options.port
 		?? (configPort ? await getPortFn({ port: configPort }) : await getPortFn());
 
-	// Persist port so next startup uses the same one
-	if (!config.gateway.port || config.gateway.port !== gatewayPort) {
+	// Persist port only on first start (no port configured yet)
+	if (!config.gateway.port) {
 		persistGatewayPort(projectRoot, gatewayPort);
 	}
 
