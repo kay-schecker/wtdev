@@ -1,122 +1,121 @@
-import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { createGatewayProxy } from "./proxy.js";
-import { startProcesses, type ManagedApp, type ProcessResult } from "./processes.js";
-import { getBuiltinApps } from "./builtins.js";
 import type { ParsedConfig } from "../config/schema.js";
 import type { AppStatus } from "../types.js";
+import { getBuiltinApps } from "./builtins.js";
+import { type ManagedApp, type ProcessResult, startProcesses } from "./processes.js";
+import { createGatewayProxy } from "./proxy.js";
 
 const WTDEV_DIR = ".wtdev";
 
 export interface GatewayInstance {
-  port: number;
-  statuses: () => AppStatus[];
-  shutdown: () => Promise<void>;
+	port: number;
+	statuses: () => AppStatus[];
+	shutdown: () => Promise<void>;
 }
 
 export async function startGateway(
-  projectRoot: string,
-  config: ParsedConfig,
-  options: { port?: number; apps?: string[] },
+	projectRoot: string,
+	config: ParsedConfig,
+	options: { port?: number; apps?: string[] },
 ): Promise<GatewayInstance> {
-  const wtdevDir = join(projectRoot, WTDEV_DIR);
-  mkdirSync(wtdevDir, { recursive: true });
+	const wtdevDir = join(projectRoot, WTDEV_DIR);
+	mkdirSync(wtdevDir, { recursive: true });
 
-  // Collect apps: builtins + project + plugins
-  const builtinApps = getBuiltinApps(config.gateway.builtins);
-  const projectApps = await loadProjectApps(projectRoot, config.gateway.apps);
-  let allApps = [...builtinApps, ...projectApps];
+	// Collect apps: builtins + project + plugins
+	const builtinApps = getBuiltinApps(config.gateway.builtins);
+	const projectApps = await loadProjectApps(projectRoot, config.gateway.apps);
+	let allApps = [...builtinApps, ...projectApps];
 
-  // Filter if --apps specified
-  if (options.apps) {
-    allApps = allApps.filter((app) => options.apps!.includes(app.name));
-  }
+	// Filter if --apps specified
+	if (options.apps) {
+		allApps = allApps.filter((app) => options.apps?.includes(app.name));
+	}
 
-  // Start processes
-  const processResult = await startProcesses(allApps, {
-    logDir: join(wtdevDir, "logs"),
-  });
+	// Start processes
+	const processResult = await startProcesses(allApps, {
+		logDir: join(wtdevDir, "logs"),
+	});
 
-  // Determine gateway port
-  const getPortFn = (await import("get-port")).default;
-  const gatewayPort = options.port ?? (await getPortFn());
+	// Determine gateway port
+	const getPortFn = (await import("get-port")).default;
+	const gatewayPort = options.port ?? (await getPortFn());
 
-  // Write state files
-  writeFileSync(join(wtdevDir, "gateway.pid"), String(process.pid));
-  writePortRegistry(wtdevDir, gatewayPort, processResult.ports);
+	// Write state files
+	writeFileSync(join(wtdevDir, "gateway.pid"), String(process.pid));
+	writePortRegistry(wtdevDir, gatewayPort, processResult.ports);
 
-  // Build default paths
-  const defaultPaths = new Map<string, string>();
-  for (const app of allApps) {
-    if (app.defaultPath) defaultPaths.set(app.name, app.defaultPath);
-  }
+	// Build default paths
+	const defaultPaths = new Map<string, string>();
+	for (const app of allApps) {
+		if (app.defaultPath) defaultPaths.set(app.name, app.defaultPath);
+	}
 
-  // Start proxy
-  const getStatuses = (): AppStatus[] =>
-    allApps.map((app) => ({
-      name: app.name,
-      port: processResult.ports.get(app.name) ?? 0,
-      status: processResult.statuses.get(app.name) ?? "starting",
-      url: `http://${app.name}.localhost:${gatewayPort}`,
-    }));
+	// Start proxy
+	const getStatuses = (): AppStatus[] =>
+		allApps.map((app) => ({
+			name: app.name,
+			port: processResult.ports.get(app.name) ?? 0,
+			status: processResult.statuses.get(app.name) ?? "starting",
+			url: `http://${app.name}.localhost:${gatewayPort}`,
+		}));
 
-  const server = createGatewayProxy({
-    port: gatewayPort,
-    backends: processResult.ports,
-    defaultPaths,
-    getStatuses,
-  });
+	const server = createGatewayProxy({
+		port: gatewayPort,
+		backends: processResult.ports,
+		defaultPaths,
+		getStatuses,
+	});
 
-  const shutdown = async (): Promise<void> => {
-    server.close();
-    await processResult.shutdown();
-    try { unlinkSync(join(wtdevDir, "gateway.pid")); } catch {}
-  };
+	const shutdown = async (): Promise<void> => {
+		server.close();
+		await processResult.shutdown();
+		try {
+			unlinkSync(join(wtdevDir, "gateway.pid"));
+		} catch {}
+	};
 
-  return { port: gatewayPort, statuses: getStatuses, shutdown };
+	return { port: gatewayPort, statuses: getStatuses, shutdown };
 }
 
-async function loadProjectApps(
-  root: string,
-  appsPath: string | undefined,
-): Promise<ManagedApp[]> {
-  if (!appsPath) return [];
-  const fullPath = resolve(root, appsPath);
-  if (!existsSync(fullPath)) return [];
-  try {
-    const module = await import(fullPath);
-    const config = module.default;
-    return (config.apps ?? []).map((app: ManagedApp) => ({
-      ...app,
-      cwd: app.cwd ? resolve(root, app.cwd) : root,
-    }));
-  } catch (err) {
-    console.error(`Failed to load gateway apps from ${fullPath}:`, err);
-    return [];
-  }
+async function loadProjectApps(root: string, appsPath: string | undefined): Promise<ManagedApp[]> {
+	if (!appsPath) return [];
+	const fullPath = resolve(root, appsPath);
+	if (!existsSync(fullPath)) return [];
+	try {
+		const module = await import(fullPath);
+		const config = module.default;
+		return (config.apps ?? []).map((app: ManagedApp) => ({
+			...app,
+			cwd: app.cwd ? resolve(root, app.cwd) : root,
+		}));
+	} catch (err) {
+		console.error(`Failed to load gateway apps from ${fullPath}:`, err);
+		return [];
+	}
 }
 
 function writePortRegistry(
-  wtdevDir: string,
-  gatewayPort: number,
-  ports: Map<string, number>,
+	wtdevDir: string,
+	gatewayPort: number,
+	ports: Map<string, number>,
 ): void {
-  const lines = [`GATEWAY_PORT=${gatewayPort}`];
-  for (const [name, port] of ports) {
-    lines.push(`${name.toUpperCase().replace(/-/g, "_")}_PORT=${port}`);
-  }
-  writeFileSync(join(wtdevDir, "gateway.env"), lines.join("\n") + "\n");
+	const lines = [`GATEWAY_PORT=${gatewayPort}`];
+	for (const [name, port] of ports) {
+		lines.push(`${name.toUpperCase().replace(/-/g, "_")}_PORT=${port}`);
+	}
+	writeFileSync(join(wtdevDir, "gateway.env"), `${lines.join("\n")}\n`);
 }
 
 export function stopGateway(projectRoot: string): boolean {
-  const pidPath = join(projectRoot, WTDEV_DIR, "gateway.pid");
-  if (!existsSync(pidPath)) return false;
-  try {
-    const pid = parseInt(readFileSync(pidPath, "utf-8").trim(), 10);
-    process.kill(pid, "SIGTERM");
-    unlinkSync(pidPath);
-    return true;
-  } catch {
-    return false;
-  }
+	const pidPath = join(projectRoot, WTDEV_DIR, "gateway.pid");
+	if (!existsSync(pidPath)) return false;
+	try {
+		const pid = Number.parseInt(readFileSync(pidPath, "utf-8").trim(), 10);
+		process.kill(pid, "SIGTERM");
+		unlinkSync(pidPath);
+		return true;
+	} catch {
+		return false;
+	}
 }

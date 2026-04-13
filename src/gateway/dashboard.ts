@@ -1,27 +1,20 @@
 import type { AppStatus } from "../types.js";
 
-export function generateDashboardHTML(
-  apps: AppStatus[],
-  gatewayPort: number,
-): string {
-  const rows = apps
-    .map((app) => {
-      const statusColor =
-        app.status === "ready"
-          ? "#22c55e"
-          : app.status === "starting"
-            ? "#eab308"
-            : "#ef4444";
-      const statusDot = `<span style="color:${statusColor}">&#9679;</span>`;
-      return `<tr>
+export function generateDashboardHTML(apps: AppStatus[], gatewayPort: number): string {
+	const rows = apps
+		.map((app) => {
+			const statusColor =
+				app.status === "ready" ? "#22c55e" : app.status === "starting" ? "#eab308" : "#ef4444";
+			const statusDot = `<span style="color:${statusColor}">&#9679;</span>`;
+			return `<tr>
         <td>${statusDot} ${app.name}</td>
         <td>${app.status}</td>
         <td><a href="${app.url}">${app.url}</a></td>
       </tr>`;
-    })
-    .join("\n");
+		})
+		.join("\n");
 
-  return `<!DOCTYPE html>
+	return `<!DOCTYPE html>
 <html>
 <head>
   <title>wtdev — Dev Gateway</title>
