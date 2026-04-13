@@ -12,7 +12,7 @@ export function getBuiltinApps(config: BuiltinConfig): ManagedApp[] {
 		apps.push({
 			name: "diff",
 			command: "npx",
-			args: ["diffity", "--no-open", "--dark", "--base", config["diffity-base"]],
+			args: ["diffity", "--new", "--no-open", "--dark", "--base", config["diffity-base"]],
 			portArg: "--port",
 			readyPattern: /localhost:/i,
 			defaultPath: `/diff?ref=${config["diffity-base"]}&theme=dark`,
