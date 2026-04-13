@@ -35,16 +35,33 @@ One command. Every active worktree gets its own tmux window with Claude Code, a 
 
 ## Quick Start
 
+The fastest way — no install needed:
+
 ```bash
-# Install
-npm install -g wtdev
-
-# Set up your project
 cd my-project
-wtdev init
+npx wtdev init
+npx wtdev gateway start
+```
 
-# Start everything
-wtdev session
+Or install as a dev dependency (recommended for teams):
+
+```bash
+npm install -D wtdev
+npx wtdev init
+```
+
+Or install globally:
+
+```bash
+npm install -g wtdev
+wtdev init
+```
+
+Then start your dev environment:
+
+```bash
+npx wtdev session          # full tmux layout
+npx wtdev gateway start    # just the gateway
 ```
 
 ## Prerequisites
@@ -56,6 +73,8 @@ wtdev session
 ---
 
 ## Workflow Guide
+
+> All commands below work with `npx wtdev` or just `wtdev` if installed globally.
 
 wtdev is designed around a branch-based workflow with AI-assisted code review. Here's how everything fits together:
 
