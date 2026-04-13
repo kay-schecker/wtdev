@@ -222,11 +222,19 @@ function writePortRegistry(
 }
 
 export function stopGateway(projectRoot: string): boolean {
+	return signalGateway(projectRoot, "SIGTERM");
+}
+
+export function killGateway(projectRoot: string): boolean {
+	return signalGateway(projectRoot, "SIGKILL");
+}
+
+function signalGateway(projectRoot: string, signal: NodeJS.Signals): boolean {
 	const pidPath = join(projectRoot, WTDEV_DIR, "gateway.pid");
 	if (!existsSync(pidPath)) return false;
 	try {
 		const pid = Number.parseInt(readFileSync(pidPath, "utf-8").trim(), 10);
-		process.kill(pid, "SIGTERM");
+		process.kill(pid, signal);
 		unlinkSync(pidPath);
 		return true;
 	} catch {

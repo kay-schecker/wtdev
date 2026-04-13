@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../../config/reader.js";
-import { startGateway, stopGateway } from "../../gateway/index.js";
+import { startGateway, stopGateway, killGateway } from "../../gateway/index.js";
 
 export interface GatewayArgs {
 	port?: number;
@@ -95,8 +95,13 @@ export async function gatewayCommand(
 			}
 			break;
 		}
+		case "kill": {
+			const killed = killGateway(projectRoot);
+			console.log(killed ? "Gateway killed." : "No gateway running.");
+			break;
+		}
 		default:
-			console.error("Usage: wtdev gateway <start|stop|status|logs>");
+			console.error("Usage: wtdev gateway <start|stop|kill|status|logs>");
 			process.exit(1);
 	}
 }
