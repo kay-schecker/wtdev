@@ -1,6 +1,7 @@
 export interface ParsedConfig {
 	gateway: {
 		apps?: string;
+		port?: number;
 		builtins: {
 			diffity: boolean;
 			"diffity-base": string;
@@ -35,6 +36,7 @@ export function parseConfig(raw: Record<string, unknown>): ParsedConfig {
 	const gw = raw.gateway as Record<string, unknown> | undefined;
 	if (gw) {
 		if (typeof gw.apps === "string") config.gateway.apps = gw.apps;
+		if (typeof gw.port === "number") config.gateway.port = gw.port;
 		const builtins = gw.builtins as Record<string, unknown> | undefined;
 		if (builtins) {
 			if (typeof builtins.diffity === "boolean") config.gateway.builtins.diffity = builtins.diffity;

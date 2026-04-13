@@ -15,6 +15,18 @@ describe("parseConfig", () => {
 		expect(config.gateway.apps).toBe(".config/gateway.mjs");
 	});
 
+	it("parses gateway port", () => {
+		const config = parseConfig({
+			gateway: { port: 8080 },
+		});
+		expect(config.gateway.port).toBe(8080);
+	});
+
+	it("gateway port is undefined by default", () => {
+		const config = parseConfig({});
+		expect(config.gateway.port).toBeUndefined();
+	});
+
 	it("parses tmux config when present", () => {
 		const config = parseConfig({ tmux: { layout: "minimal" } });
 		expect(config.tmux).toBeDefined();

@@ -3,7 +3,6 @@ import { join, resolve } from "node:path";
 import type { ParsedConfig } from "../config/schema.js";
 import type { AppStatus } from "../types.js";
 import { getBuiltinApps } from "./builtins.js";
-import { readPorts, writePorts, getPersistedPort } from "./ports.js";
 import { type ManagedApp, startProcesses } from "./processes.js";
 import { createGatewayProxy } from "./proxy.js";
 import { slugify } from "./slugify.js";
@@ -34,29 +33,16 @@ export async function startGateway(
 		allApps = allApps.filter((app) => options.apps?.includes(app.name));
 	}
 
-	// Load persisted ports for stable URLs across restarts
-	const persistedPorts = readPorts(projectRoot);
-	const persistedAppPorts = new Map<string, number>();
-	for (const app of allApps) {
-		const slug = slugify(app.name);
-		const p = getPersistedPort(persistedPorts, slug);
-		if (p) persistedAppPorts.set(slug, p);
-	}
-
 	// Start processes
 	const processResult = await startProcesses(allApps, {
 		logDir: join(wtdevDir, "logs"),
-		persistedPorts: persistedAppPorts,
 	});
 
-	// Determine gateway port (reuse persisted if available)
+	// Determine gateway port: CLI flag > config > random
 	const getPortFn = (await import("get-port")).default;
-	const persistedGatewayPort = getPersistedPort(persistedPorts, "gateway");
+	const configPort = config.gateway.port;
 	const gatewayPort = options.port
-		?? (persistedGatewayPort ? await getPortFn({ port: persistedGatewayPort }) : await getPortFn());
-
-	// Persist ports for next startup
-	writePorts(projectRoot, gatewayPort, processResult.ports);
+		?? (configPort ? await getPortFn({ port: configPort }) : await getPortFn());
 
 	// Write state files
 	writeFileSync(join(wtdevDir, "gateway.pid"), String(process.pid));

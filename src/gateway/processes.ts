@@ -28,7 +28,6 @@ export interface ProcessResult {
 
 export interface ProcessOptions {
 	logDir: string | undefined;
-	persistedPorts?: Map<string, number>;
 }
 
 export async function startProcesses(
@@ -40,16 +39,12 @@ export async function startProcesses(
 
 	if (options.logDir) await mkdir(options.logDir, { recursive: true });
 
-	// Normalize names and allocate ports (reuse persisted if available)
+	// Normalize names and allocate ports
 	const slugMap = new Map<string, string>(); // original name → slug
 	for (const app of apps) {
 		const slug = slugify(app.name);
 		slugMap.set(app.name, slug);
-
-		const persisted = options.persistedPorts?.get(slug);
-		const port = persisted
-			? await getPort({ port: persisted })
-			: await getPort();
+		const port = await getPort();
 		ports.set(slug, port);
 		statuses.set(slug, "starting");
 	}
