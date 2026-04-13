@@ -8,11 +8,24 @@ describe("parseConfig", () => {
 		expect(config.gateway.builtins["diffity-base"]).toBe("main");
 	});
 
-	it("parses gateway config", () => {
+	it("parses gateway apps as string (file path)", () => {
 		const config = parseConfig({
 			gateway: { apps: ".config/gateway.mjs" },
 		});
 		expect(config.gateway.apps).toBe(".config/gateway.mjs");
+	});
+
+	it("parses gateway apps as inline array", () => {
+		const config = parseConfig({
+			gateway: {
+				apps: [
+					{ name: "My App", command: "node", args: ["server.js"], "ready-pattern": "listening" },
+				],
+			},
+		});
+		expect(Array.isArray(config.gateway.apps)).toBe(true);
+		const apps = config.gateway.apps as Array<{ name: string }>;
+		expect(apps[0].name).toBe("My App");
 	});
 
 	it("parses gateway port", () => {

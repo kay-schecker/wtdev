@@ -1,6 +1,18 @@
+export interface InlineApp {
+	name: string;
+	command: string;
+	args: string[];
+	cwd?: string;
+	"port-env"?: string;
+	"port-arg"?: string;
+	"ready-pattern": string;
+	"default-path"?: string;
+}
+
 export interface ParsedConfig {
 	gateway: {
-		apps?: string;
+		/** Either a path to a JS/MJS file, or inline app definitions */
+		apps?: string | InlineApp[];
 		port?: number;
 		builtins: {
 			diffity: boolean;
@@ -35,7 +47,20 @@ export function parseConfig(raw: Record<string, unknown>): ParsedConfig {
 
 	const gw = raw.gateway as Record<string, unknown> | undefined;
 	if (gw) {
-		if (typeof gw.apps === "string") config.gateway.apps = gw.apps;
+		if (typeof gw.apps === "string") {
+			config.gateway.apps = gw.apps;
+		} else if (Array.isArray(gw.apps)) {
+			config.gateway.apps = gw.apps.map((app: Record<string, unknown>) => ({
+				name: String(app.name ?? ""),
+				command: String(app.command ?? ""),
+				args: Array.isArray(app.args) ? app.args.map(String) : [],
+				cwd: typeof app.cwd === "string" ? app.cwd : undefined,
+				"port-env": typeof app["port-env"] === "string" ? app["port-env"] : undefined,
+				"port-arg": typeof app["port-arg"] === "string" ? app["port-arg"] : undefined,
+				"ready-pattern": String(app["ready-pattern"] ?? ""),
+				"default-path": typeof app["default-path"] === "string" ? app["default-path"] : undefined,
+			}));
+		}
 		if (typeof gw.port === "number") config.gateway.port = gw.port;
 		const builtins = gw.builtins as Record<string, unknown> | undefined;
 		if (builtins) {

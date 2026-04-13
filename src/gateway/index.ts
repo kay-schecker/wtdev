@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, watch, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { ParsedConfig } from "../config/schema.js";
+import type { ParsedConfig, InlineApp } from "../config/schema.js";
 import { persistGatewayPort } from "../config/reader.js";
 import type { AppStatus } from "../types.js";
 import { getBuiltinApps } from "./builtins.js";
@@ -26,11 +26,18 @@ export async function startGateway(
 	const wtdevDir = join(projectRoot, WTDEV_DIR);
 	mkdirSync(wtdevDir, { recursive: true });
 
-	// Determine gateway port: CLI flag > config > random (stays fixed across restarts)
+	// Determine gateway port: CLI flag > config > random
 	const getPortFn = (await import("get-port")).default;
 	const configPort = config.gateway.port;
-	const gatewayPort = options.port
-		?? (configPort ? await getPortFn({ port: configPort }) : await getPortFn());
+	let gatewayPort: number;
+	if (options.port) {
+		gatewayPort = options.port;
+	} else if (configPort) {
+		// Use the configured port directly — don't let get-port pick a different one
+		gatewayPort = configPort;
+	} else {
+		gatewayPort = await getPortFn();
+	}
 
 	// Track our own writes so the watcher can ignore them
 	let selfWriting = false;
@@ -79,7 +86,7 @@ export async function startGateway(
 
 		// Collect apps
 		const builtinApps = getBuiltinApps(cfg.gateway.builtins);
-		const projectApps = await loadProjectApps(projectRoot, cfg.gateway.apps);
+		const projectApps = await resolveApps(projectRoot, cfg.gateway.apps);
 		let allApps = [...builtinApps, ...projectApps];
 		if (options.apps) {
 			allApps = allApps.filter((app) => options.apps?.includes(app.name));
@@ -116,7 +123,7 @@ export async function startGateway(
 		const watchers: ReturnType<typeof watch>[] = [];
 		const filesToWatch = [
 			join(projectRoot, ".config/wtdev.toml"),
-			config.gateway.apps ? resolve(projectRoot, config.gateway.apps) : null,
+			typeof config.gateway.apps === "string" ? resolve(projectRoot, config.gateway.apps) : null,
 		].filter((f): f is string => f !== null && existsSync(f));
 
 		let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -163,21 +170,43 @@ export async function startGateway(
 	return { port: gatewayPort, statuses: getStatuses, shutdown, watchConfig };
 }
 
-async function loadProjectApps(root: string, appsPath: string | undefined): Promise<ManagedApp[]> {
-	if (!appsPath) return [];
-	const fullPath = resolve(root, appsPath);
-	if (!existsSync(fullPath)) return [];
-	try {
-		const module = await import(fullPath);
-		const config = module.default;
-		return (config.apps ?? []).map((app: ManagedApp) => ({
-			...app,
-			cwd: app.cwd ? resolve(root, app.cwd) : root,
-		}));
-	} catch (err) {
-		console.error(`Failed to load gateway apps from ${fullPath}:`, err);
-		return [];
+/**
+ * Resolve apps from config: string → load JS file, array → inline TOML definitions.
+ */
+async function resolveApps(
+	root: string,
+	apps: string | InlineApp[] | undefined,
+): Promise<ManagedApp[]> {
+	if (!apps) return [];
+
+	// String → path to JS/MJS module
+	if (typeof apps === "string") {
+		const fullPath = resolve(root, apps);
+		if (!existsSync(fullPath)) return [];
+		try {
+			const module = await import(fullPath);
+			const config = module.default;
+			return (config.apps ?? []).map((app: ManagedApp) => ({
+				...app,
+				cwd: app.cwd ? resolve(root, app.cwd) : root,
+			}));
+		} catch (err) {
+			console.error(`Failed to load gateway apps from ${fullPath}:`, err);
+			return [];
+		}
 	}
+
+	// Array → inline TOML definitions (ready-pattern is string, convert to RegExp)
+	return apps.map((app) => ({
+		name: app.name,
+		command: app.command,
+		args: app.args,
+		cwd: app.cwd ? resolve(root, app.cwd) : root,
+		portEnv: app["port-env"],
+		portArg: app["port-arg"],
+		readyPattern: new RegExp(app["ready-pattern"], "i"),
+		defaultPath: app["default-path"],
+	}));
 }
 
 function writePortRegistry(
