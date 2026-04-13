@@ -123,6 +123,11 @@ async function main(): Promise<void> {
 					upgradeCommand();
 					break;
 				}
+				case "hook": {
+					const { hookCommand } = await import("../src/cli/commands/hook.js");
+					await hookCommand(args);
+					break;
+				}
 				default:
 					console.error(`Unknown command: ${command}`);
 					process.exit(1);

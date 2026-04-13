@@ -11,6 +11,7 @@ export const BUILTIN_COMMANDS = [
 	"create-plugin",
 	"completions",
 	"upgrade",
+	"hook",
 ] as const;
 
 export type BuiltinCommand = (typeof BUILTIN_COMMANDS)[number];

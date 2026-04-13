@@ -59,5 +59,6 @@ describe("resolveCommand", () => {
 		expect(BUILTIN_COMMANDS).toContain("create-plugin");
 		expect(BUILTIN_COMMANDS).toContain("completions");
 		expect(BUILTIN_COMMANDS).toContain("upgrade");
+		expect(BUILTIN_COMMANDS).toContain("hook");
 	});
 });
