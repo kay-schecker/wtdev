@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { detectProjectType } from "../../config/detect.js";
+import { detectApps, detectProjectType } from "../../config/detect.js";
+import type { DetectedApp } from "../../config/detect.js";
 
 const DEFAULT_SKILLS = [
+	"max-sixty/worktrunk",
 	"kamranahmedse/diffity@diffity-diff",
 	"kamranahmedse/diffity@diffity-review",
 	"kamranahmedse/diffity@diffity-resolve",
@@ -49,9 +51,27 @@ export async function initCommand(): Promise<void> {
 	const pt = detectProjectType(root);
 	if (pt !== "unknown") console.log(`Detected: ${pt}\n`);
 
+	// Gateway
 	const gw = (await ask(rl, "Configure dev gateway? (Y/n) ")).trim();
 	const wantGw = gw === "" || gw.toLowerCase() === "y";
 
+	// Auto-detect apps
+	let selectedApps: DetectedApp[] = [];
+	if (wantGw) {
+		const detected = detectApps(root);
+		if (detected.length > 0) {
+			const names = detected.map((a) => a.name).join(", ");
+			console.log(`  Auto-detected apps: ${names}`);
+			const confirm = (await ask(rl, `  Use these? (Y/n) `)).trim();
+			if (confirm === "" || confirm.toLowerCase() === "y") {
+				selectedApps = detected;
+			}
+		} else {
+			console.log("  No apps auto-detected. You can add them manually later.");
+		}
+	}
+
+	// tmux
 	const tm = (await ask(rl, "Enable tmux session management? (Y/n) ")).trim();
 	const wantTm = tm === "" || tm.toLowerCase() === "y";
 
@@ -66,16 +86,31 @@ export async function initCommand(): Promise<void> {
 
 	// wtdev.toml
 	const lines: string[] = [];
-	if (wantGw) lines.push("[gateway]", 'apps = ".config/gateway.mjs"', "");
+	if (wantGw) {
+		if (selectedApps.length > 0) {
+			// Inline apps in TOML
+			lines.push("[gateway]", "");
+			for (const app of selectedApps) {
+				lines.push("[[gateway.apps]]");
+				lines.push(`name = "${app.name}"`);
+				lines.push(`command = "${app.command}"`);
+				lines.push(`args = [${app.args.map((a) => `"${a}"`).join(", ")}]`);
+				lines.push(`cwd = "${app.cwd}"`);
+				lines.push(`port-env = "${app.portEnv}"`);
+				lines.push(`ready-pattern = "ready|listening|started|localhost"`)
+				lines.push("");
+			}
+		} else {
+			lines.push("[gateway]", "# Add apps here or point to a JS file:", '# apps = ".config/gateway.mjs"', "");
+		}
+	}
 	if (wantTm) lines.push("[tmux]", `layout = "${layout}"`, "");
 	lines.push("[skills]", "recommend = [", ...DEFAULT_SKILLS.map((s) => `    "${s}",`), "]");
 	writeFileSync(join(root, ".config/wtdev.toml"), `${lines.join("\n")}\n`);
 	console.log("  Created .config/wtdev.toml");
 
-	// gateway.mjs
-	if (wantGw && !existsSync(join(root, ".config/gateway.mjs"))) {
-		writeFileSync(join(root, ".config/gateway.mjs"), "export default {\n    apps: [],\n};\n");
-		console.log("  Created .config/gateway.mjs");
+	if (selectedApps.length > 0) {
+		console.log(`  Configured ${selectedApps.length} app(s): ${selectedApps.map((a) => a.name).join(", ")}`);
 	}
 
 	// wt.toml — add wtdev hooks, preserving existing content
