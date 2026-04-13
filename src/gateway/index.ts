@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, watch, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { ParsedConfig } from "../config/schema.js";
 import type { AppStatus } from "../types.js";
@@ -13,6 +13,8 @@ export interface GatewayInstance {
 	port: number;
 	statuses: () => AppStatus[];
 	shutdown: () => Promise<void>;
+	/** Watch config files and auto-restart processes on change. Call the returned function to stop watching. */
+	watchConfig: () => () => void;
 }
 
 export async function startGateway(
@@ -23,66 +25,128 @@ export async function startGateway(
 	const wtdevDir = join(projectRoot, WTDEV_DIR);
 	mkdirSync(wtdevDir, { recursive: true });
 
-	// Collect apps: builtins + project + plugins
-	const builtinApps = getBuiltinApps(config.gateway.builtins);
-	const projectApps = await loadProjectApps(projectRoot, config.gateway.apps);
-	let allApps = [...builtinApps, ...projectApps];
-
-	// Filter if --apps specified
-	if (options.apps) {
-		allApps = allApps.filter((app) => options.apps?.includes(app.name));
-	}
-
-	// Start processes
-	const processResult = await startProcesses(allApps, {
-		logDir: join(wtdevDir, "logs"),
-	});
-
-	// Determine gateway port: CLI flag > config > random
+	// Determine gateway port: CLI flag > config > random (stays fixed across restarts)
 	const getPortFn = (await import("get-port")).default;
 	const configPort = config.gateway.port;
 	const gatewayPort = options.port
 		?? (configPort ? await getPortFn({ port: configPort }) : await getPortFn());
 
-	// Write state files
-	writeFileSync(join(wtdevDir, "gateway.pid"), String(process.pid));
-	writePortRegistry(wtdevDir, gatewayPort, processResult.ports);
+	// Mutable state — updated on reload
+	let currentApps: ManagedApp[] = [];
+	let currentProcessResult: Awaited<ReturnType<typeof startProcesses>> | null = null;
 
-	// Build default paths (keyed by slug)
+	// Shared backends map — proxy reads from this, we swap its contents on reload
+	const backends = new Map<string, number>();
 	const defaultPaths = new Map<string, string>();
-	for (const app of allApps) {
-		const slug = slugify(app.name);
-		if (app.defaultPath) defaultPaths.set(slug, app.defaultPath);
-	}
 
-	// Start proxy
 	const getStatuses = (): AppStatus[] =>
-		allApps.map((app) => {
+		currentApps.map((app) => {
 			const slug = slugify(app.name);
 			return {
 				name: app.name,
-				port: processResult.ports.get(slug) ?? 0,
-				status: processResult.statuses.get(slug) ?? "starting",
+				port: currentProcessResult?.ports.get(slug) ?? 0,
+				status: currentProcessResult?.statuses.get(slug) ?? "starting",
 				url: `http://${slug}.localhost:${gatewayPort}`,
 			};
 		});
 
+	// Start proxy once — it keeps running across reloads
 	const server = createGatewayProxy({
 		port: gatewayPort,
-		backends: processResult.ports,
+		backends,
 		defaultPaths,
 		getStatuses,
 	});
 
+	// (Re)load config and (re)start processes
+	async function reload(cfg: ParsedConfig): Promise<void> {
+		// Stop existing processes
+		if (currentProcessResult) {
+			await currentProcessResult.shutdown();
+		}
+
+		// Collect apps
+		const builtinApps = getBuiltinApps(cfg.gateway.builtins);
+		const projectApps = await loadProjectApps(projectRoot, cfg.gateway.apps);
+		let allApps = [...builtinApps, ...projectApps];
+		if (options.apps) {
+			allApps = allApps.filter((app) => options.apps?.includes(app.name));
+		}
+		currentApps = allApps;
+
+		// Start processes
+		currentProcessResult = await startProcesses(allApps, {
+			logDir: join(wtdevDir, "logs"),
+		});
+
+		// Update shared backends map (proxy reads from this)
+		backends.clear();
+		for (const [name, port] of currentProcessResult.ports) {
+			backends.set(name, port);
+		}
+
+		defaultPaths.clear();
+		for (const app of allApps) {
+			const slug = slugify(app.name);
+			if (app.defaultPath) defaultPaths.set(slug, app.defaultPath);
+		}
+
+		// Write state files
+		writeFileSync(join(wtdevDir, "gateway.pid"), String(process.pid));
+		writePortRegistry(wtdevDir, gatewayPort, currentProcessResult.ports);
+	}
+
+	// Initial start
+	await reload(config);
+
+	// Watch config files for changes
+	function watchConfig(): () => void {
+		const watchers: ReturnType<typeof watch>[] = [];
+		const filesToWatch = [
+			join(projectRoot, ".config/wtdev.toml"),
+			config.gateway.apps ? resolve(projectRoot, config.gateway.apps) : null,
+		].filter((f): f is string => f !== null && existsSync(f));
+
+		let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+		for (const filePath of filesToWatch) {
+			const watcher = watch(filePath, () => {
+				// Debounce — editors often fire multiple events
+				if (debounceTimer) clearTimeout(debounceTimer);
+				debounceTimer = setTimeout(async () => {
+					console.log(`\n  Config changed: ${filePath}`);
+					console.log("  Reloading gateway...\n");
+					try {
+						const { loadConfig } = await import("../config/reader.js");
+						const newConfig = loadConfig(projectRoot);
+						await reload(newConfig);
+						for (const app of getStatuses()) {
+							console.log(`  ${app.name}: ${app.url}`);
+						}
+						console.log();
+					} catch (err) {
+						console.error("  Reload failed:", err);
+					}
+				}, 500);
+			});
+			watchers.push(watcher);
+		}
+
+		return () => {
+			if (debounceTimer) clearTimeout(debounceTimer);
+			for (const w of watchers) w.close();
+		};
+	}
+
 	const shutdown = async (): Promise<void> => {
 		server.close();
-		await processResult.shutdown();
+		if (currentProcessResult) await currentProcessResult.shutdown();
 		try {
 			unlinkSync(join(wtdevDir, "gateway.pid"));
 		} catch {}
 	};
 
-	return { port: gatewayPort, statuses: getStatuses, shutdown };
+	return { port: gatewayPort, statuses: getStatuses, shutdown, watchConfig };
 }
 
 async function loadProjectApps(root: string, appsPath: string | undefined): Promise<ManagedApp[]> {

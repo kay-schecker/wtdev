@@ -37,15 +37,18 @@ export async function gatewayCommand(
 			for (const app of gateway.statuses()) {
 				console.log(`  ${app.name}: ${app.url}`);
 			}
-			console.log(`\n  Dashboard: http://localhost:${gateway.port}\n`);
-			process.on("SIGINT", async () => {
+			console.log(`  Dashboard: http://localhost:${gateway.port}`);
+			console.log("  Watching config for changes...\n");
+
+			const stopWatching = gateway.watchConfig();
+
+			const shutdown = async () => {
+				stopWatching();
 				await gateway.shutdown();
 				process.exit(0);
-			});
-			process.on("SIGTERM", async () => {
-				await gateway.shutdown();
-				process.exit(0);
-			});
+			};
+			process.on("SIGINT", shutdown);
+			process.on("SIGTERM", shutdown);
 			break;
 		}
 		case "stop": {
