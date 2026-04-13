@@ -70,10 +70,65 @@ async function main(): Promise<void> {
       break;
     }
 
-    case "builtin":
-      console.error(`Command '${resolved.command}' is not yet implemented.`);
-      process.exit(1);
+    case "builtin": {
+      const { command, subcommand, args } = resolved;
+      switch (command) {
+        case "gateway": {
+          const { gatewayCommand } = await import("../src/cli/commands/gateway.js");
+          await gatewayCommand(subcommand, args);
+          break;
+        }
+        case "session": {
+          const { sessionCommand } = await import("../src/cli/commands/session.js");
+          sessionCommand(args);
+          break;
+        }
+        case "urls": {
+          const { urlsCommand } = await import("../src/cli/commands/urls.js");
+          urlsCommand();
+          break;
+        }
+        case "init": {
+          const { initCommand } = await import("../src/cli/commands/init.js");
+          await initCommand();
+          break;
+        }
+        case "doctor": {
+          const { doctorCommand } = await import("../src/cli/commands/doctor.js");
+          doctorCommand();
+          break;
+        }
+        case "skills": {
+          const { skillsCommand } = await import("../src/cli/commands/skills.js");
+          skillsCommand(subcommand);
+          break;
+        }
+        case "plugins": {
+          const { pluginsCommand } = await import("../src/cli/commands/plugins.js");
+          pluginsCommand(subcommand, args);
+          break;
+        }
+        case "create-plugin": {
+          const { createPluginCommand } = await import("../src/cli/commands/create-plugin.js");
+          createPluginCommand(args);
+          break;
+        }
+        case "completions": {
+          const { completionsCommand } = await import("../src/cli/commands/completions.js");
+          completionsCommand(subcommand ? [subcommand, ...args] : args);
+          break;
+        }
+        case "upgrade": {
+          const { upgradeCommand } = await import("../src/cli/commands/upgrade.js");
+          upgradeCommand();
+          break;
+        }
+        default:
+          console.error(`Unknown command: ${command}`);
+          process.exit(1);
+      }
       break;
+    }
   }
 }
 
