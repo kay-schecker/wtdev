@@ -100,7 +100,7 @@ async function main(): Promise<void> {
 				}
 				case "skills": {
 					const { skillsCommand } = await import("../src/cli/commands/skills.js");
-					skillsCommand(subcommand);
+					await skillsCommand(subcommand);
 					break;
 				}
 				case "plugins": {

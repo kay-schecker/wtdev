@@ -5,6 +5,7 @@ export type {
 	HookContext,
 	HookEvent,
 	PluginCommand,
+	SkillRecommendation,
 	SetupContext,
 	AppStatus,
 } from "./types.js";

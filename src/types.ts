@@ -37,11 +37,17 @@ export interface SetupContext {
 	config: Record<string, unknown>;
 }
 
+export interface SkillRecommendation {
+	name: string;
+	auto?: boolean;
+}
+
 export interface WtdevPlugin {
 	name: string;
 	commands?: Record<string, PluginCommand>;
 	gateway?: GatewayApp | GatewayApp[];
 	hooks?: Partial<Record<HookEvent, (context: HookContext) => Promise<void>>>;
+	skills?: Array<string | SkillRecommendation>;
 	setup?: (context: SetupContext) => Promise<void>;
 }
 

@@ -1,5 +1,5 @@
 import type { ManagedApp } from "../gateway/processes.js";
-import type { HookContext, HookEvent, PluginCommand, WtdevPlugin } from "../types.js";
+import type { HookContext, HookEvent, PluginCommand, SkillRecommendation, WtdevPlugin } from "../types.js";
 
 export class PluginRegistry {
 	#commands = new Map<string, PluginCommand>();
@@ -41,6 +41,21 @@ export class PluginRegistry {
 
 	async runHooks(event: HookEvent, context: HookContext): Promise<void> {
 		for (const h of this.#hooks.get(event) ?? []) await h(context);
+	}
+
+	getSkills(): Array<{ name: string; auto: boolean }> {
+		const skills: Array<{ name: string; auto: boolean }> = [];
+		for (const plugin of this.#plugins) {
+			if (!plugin.skills) continue;
+			for (const entry of plugin.skills) {
+				if (typeof entry === "string") {
+					skills.push({ name: entry, auto: true });
+				} else {
+					skills.push({ name: entry.name, auto: entry.auto ?? true });
+				}
+			}
+		}
+		return skills;
 	}
 
 	getPlugins(): WtdevPlugin[] {

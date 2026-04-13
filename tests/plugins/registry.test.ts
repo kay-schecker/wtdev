@@ -41,6 +41,20 @@ describe("PluginRegistry", () => {
 	it("returns undefined for unknown command", () => {
 		expect(new PluginRegistry().getCommand("x")).toBeUndefined();
 	});
+	it("collects skills from plugins", () => {
+		const r = new PluginRegistry();
+		r.register(
+			definePlugin({
+				name: "test",
+				skills: ["foo/bar@baz", { name: "other/skill", auto: false }],
+			}),
+		);
+		const skills = r.getSkills();
+		expect(skills).toHaveLength(2);
+		expect(skills[0]).toEqual({ name: "foo/bar@baz", auto: true });
+		expect(skills[1]).toEqual({ name: "other/skill", auto: false });
+	});
+
 	it("lists all commands", () => {
 		const r = new PluginRegistry();
 		r.register(
