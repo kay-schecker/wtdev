@@ -3,8 +3,10 @@ import { join, resolve } from "node:path";
 import type { ParsedConfig } from "../config/schema.js";
 import type { AppStatus } from "../types.js";
 import { getBuiltinApps } from "./builtins.js";
-import { type ManagedApp, type ProcessResult, startProcesses } from "./processes.js";
+import { readPorts, writePorts, getPersistedPort } from "./ports.js";
+import { type ManagedApp, startProcesses } from "./processes.js";
 import { createGatewayProxy } from "./proxy.js";
+import { slugify } from "./slugify.js";
 
 const WTDEV_DIR = ".wtdev";
 
@@ -32,33 +34,52 @@ export async function startGateway(
 		allApps = allApps.filter((app) => options.apps?.includes(app.name));
 	}
 
+	// Load persisted ports for stable URLs across restarts
+	const persistedPorts = readPorts(projectRoot);
+	const persistedAppPorts = new Map<string, number>();
+	for (const app of allApps) {
+		const slug = slugify(app.name);
+		const p = getPersistedPort(persistedPorts, slug);
+		if (p) persistedAppPorts.set(slug, p);
+	}
+
 	// Start processes
 	const processResult = await startProcesses(allApps, {
 		logDir: join(wtdevDir, "logs"),
+		persistedPorts: persistedAppPorts,
 	});
 
-	// Determine gateway port
+	// Determine gateway port (reuse persisted if available)
 	const getPortFn = (await import("get-port")).default;
-	const gatewayPort = options.port ?? (await getPortFn());
+	const persistedGatewayPort = getPersistedPort(persistedPorts, "gateway");
+	const gatewayPort = options.port
+		?? (persistedGatewayPort ? await getPortFn({ port: persistedGatewayPort }) : await getPortFn());
+
+	// Persist ports for next startup
+	writePorts(projectRoot, gatewayPort, processResult.ports);
 
 	// Write state files
 	writeFileSync(join(wtdevDir, "gateway.pid"), String(process.pid));
 	writePortRegistry(wtdevDir, gatewayPort, processResult.ports);
 
-	// Build default paths
+	// Build default paths (keyed by slug)
 	const defaultPaths = new Map<string, string>();
 	for (const app of allApps) {
-		if (app.defaultPath) defaultPaths.set(app.name, app.defaultPath);
+		const slug = slugify(app.name);
+		if (app.defaultPath) defaultPaths.set(slug, app.defaultPath);
 	}
 
 	// Start proxy
 	const getStatuses = (): AppStatus[] =>
-		allApps.map((app) => ({
-			name: app.name,
-			port: processResult.ports.get(app.name) ?? 0,
-			status: processResult.statuses.get(app.name) ?? "starting",
-			url: `http://${app.name}.localhost:${gatewayPort}`,
-		}));
+		allApps.map((app) => {
+			const slug = slugify(app.name);
+			return {
+				name: app.name,
+				port: processResult.ports.get(slug) ?? 0,
+				status: processResult.statuses.get(slug) ?? "starting",
+				url: `http://${slug}.localhost:${gatewayPort}`,
+			};
+		});
 
 	const server = createGatewayProxy({
 		port: gatewayPort,

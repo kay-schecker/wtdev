@@ -2,6 +2,7 @@ import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import concurrently from "concurrently";
 import getPort from "get-port";
+import { slugify } from "./slugify.js";
 
 function shellQuote(arg: string): string {
 	// Wrap in single quotes, escaping any single quotes within
@@ -27,6 +28,7 @@ export interface ProcessResult {
 
 export interface ProcessOptions {
 	logDir: string | undefined;
+	persistedPorts?: Map<string, number>;
 }
 
 export async function startProcesses(
@@ -38,21 +40,29 @@ export async function startProcesses(
 
 	if (options.logDir) await mkdir(options.logDir, { recursive: true });
 
-	// Allocate ports
+	// Normalize names and allocate ports (reuse persisted if available)
+	const slugMap = new Map<string, string>(); // original name → slug
 	for (const app of apps) {
-		const port = await getPort();
-		ports.set(app.name, port);
-		statuses.set(app.name, "starting");
+		const slug = slugify(app.name);
+		slugMap.set(app.name, slug);
+
+		const persisted = options.persistedPorts?.get(slug);
+		const port = persisted
+			? await getPort({ port: persisted })
+			: await getPort();
+		ports.set(slug, port);
+		statuses.set(slug, "starting");
 	}
 
 	// Build concurrently commands
 	const commands = apps.map((app) => {
-		const port = ports.get(app.name) ?? 0;
+		const slug = slugMap.get(app.name) ?? slugify(app.name);
+		const port = ports.get(slug) ?? 0;
 		const args = app.portArg ? [...app.args, app.portArg, String(port)] : app.args;
 
 		return {
 			command: `${app.command} ${args.map(shellQuote).join(" ")}`,
-			name: app.name,
+			name: slug,
 			cwd: app.cwd,
 			env: {
 				...process.env,
@@ -76,7 +86,8 @@ export async function startProcesses(
 	for (let i = 0; i < runningCommands.length; i++) {
 		const cmd = runningCommands[i];
 		const app = apps[i];
-		const logPath = options.logDir ? join(options.logDir, `${app.name}.log`) : null;
+		const slug = slugMap.get(app.name) ?? slugify(app.name);
+		const logPath = options.logDir ? join(options.logDir, `${slug}.log`) : null;
 
 		if (logPath) {
 			await writeFile(logPath, `[${new Date().toISOString()}] Starting ${app.name}\n`);
@@ -86,8 +97,8 @@ export async function startProcesses(
 			next: async (data) => {
 				const line = typeof data === "string" ? data : String(data);
 				if (logPath) await appendFile(logPath, line).catch(() => {});
-				if (statuses.get(app.name) === "starting" && app.readyPattern.test(line)) {
-					statuses.set(app.name, "ready");
+				if (statuses.get(slug) === "starting" && app.readyPattern.test(line)) {
+					statuses.set(slug, "ready");
 				}
 			},
 		});
@@ -101,8 +112,8 @@ export async function startProcesses(
 
 		cmd.close.subscribe({
 			next: (event) => {
-				if (event.exitCode !== 0 && statuses.get(app.name) !== "ready") {
-					statuses.set(app.name, "crashed");
+				if (event.exitCode !== 0 && statuses.get(slug) !== "ready") {
+					statuses.set(slug, "crashed");
 				}
 			},
 		});
