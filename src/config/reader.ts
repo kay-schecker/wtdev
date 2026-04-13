@@ -23,6 +23,7 @@ export function mergeConfigs(user: ParsedConfig, project: ParsedConfig): ParsedC
 	return {
 		gateway: {
 			apps: project.gateway.apps ?? user.gateway.apps,
+			port: project.gateway.port ?? user.gateway.port,
 			builtins: { ...user.gateway.builtins, ...project.gateway.builtins },
 		},
 		tmux: project.tmux ?? user.tmux,
