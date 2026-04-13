@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parse as parseTOML } from "smol-toml";
+import { parse as parseTOML, stringify as stringifyTOML } from "smol-toml";
 import { type ParsedConfig, defaultConfig, parseConfig } from "./schema.js";
 
 const PROJECT_CONFIG_PATH = ".config/wtdev.toml";
@@ -38,4 +38,22 @@ export function loadConfig(projectRoot: string): ParsedConfig {
 	const user = readUserConfig();
 	const project = readProjectConfig(projectRoot);
 	return mergeConfigs(user, project);
+}
+
+/**
+ * Persist the gateway port into .config/wtdev.toml so it stays stable across restarts.
+ * Only writes if the port is not already set or differs.
+ */
+export function persistGatewayPort(projectRoot: string, port: number): void {
+	const configPath = join(projectRoot, PROJECT_CONFIG_PATH);
+	if (!existsSync(configPath)) return;
+
+	const raw = parseTOML(readFileSync(configPath, "utf-8")) as Record<string, unknown>;
+	const gw = (raw.gateway ?? {}) as Record<string, unknown>;
+
+	if (gw.port === port) return; // already correct
+
+	gw.port = port;
+	raw.gateway = gw;
+	writeFileSync(configPath, stringifyTOML(raw));
 }

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, watch, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { ParsedConfig } from "../config/schema.js";
+import { persistGatewayPort } from "../config/reader.js";
 import type { AppStatus } from "../types.js";
 import { getBuiltinApps } from "./builtins.js";
 import { type ManagedApp, startProcesses } from "./processes.js";
@@ -30,6 +31,11 @@ export async function startGateway(
 	const configPort = config.gateway.port;
 	const gatewayPort = options.port
 		?? (configPort ? await getPortFn({ port: configPort }) : await getPortFn());
+
+	// Persist port so next startup uses the same one
+	if (!config.gateway.port || config.gateway.port !== gatewayPort) {
+		persistGatewayPort(projectRoot, gatewayPort);
+	}
 
 	// Mutable state — updated on reload
 	let currentApps: ManagedApp[] = [];
